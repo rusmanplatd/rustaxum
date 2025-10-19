@@ -308,6 +308,63 @@ pub enum PassportCommands {
         /// User ID
         user_id: String,
     },
+    /// Create a personal access token
+    #[command(name = "token:create")]
+    CreateToken {
+        /// User ID who owns the token
+        #[arg(long)]
+        user_id: String,
+        /// Name of the token
+        #[arg(long)]
+        name: String,
+        /// Scopes (comma separated)
+        #[arg(long)]
+        scopes: String,
+        /// Expiration in seconds (optional)
+        #[arg(long)]
+        expires_in: Option<i64>,
+    },
+    /// Inspect token details
+    #[command(name = "token:inspect")]
+    InspectToken {
+        /// Token ID to inspect
+        token_id: String,
+    },
+    /// List refresh tokens
+    #[command(name = "refresh:list")]
+    ListRefreshTokens {
+        /// User ID to filter by
+        #[arg(long)]
+        user_id: Option<String>,
+    },
+    /// Revoke a refresh token
+    #[command(name = "refresh:revoke")]
+    RevokeRefreshToken {
+        /// Refresh token ID
+        token_id: String,
+    },
+    /// Revoke all refresh tokens for a user
+    #[command(name = "refresh:revoke-all")]
+    RevokeAllUserRefreshTokens {
+        /// User ID
+        user_id: String,
+    },
+    /// Attach scopes to a client
+    #[command(name = "client:attach-scopes")]
+    AttachScopes {
+        /// Client ID
+        client_id: String,
+        /// Scopes to attach (comma separated)
+        scopes: String,
+    },
+    /// Detach scopes from a client
+    #[command(name = "client:detach-scopes")]
+    DetachScopes {
+        /// Client ID
+        client_id: String,
+        /// Scopes to detach (comma separated)
+        scopes: String,
+    },
 }
 
 #[derive(Subcommand)]

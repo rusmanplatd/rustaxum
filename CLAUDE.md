@@ -407,6 +407,12 @@ This framework includes a comprehensive OAuth 2.1 authorization server implement
 - `POST /oauth/mtls/validate` - Validate certificate-bound token
 - `POST /oauth/mtls/create-bound-claims` - Create certificate-bound JWT claims
 
+**Personal Access Tokens**:
+
+- `POST /oauth/personal-access-tokens` - Create personal access token (requires authentication)
+- `GET /oauth/personal-access-tokens` - List user's personal access tokens (requires authentication)
+- `DELETE /oauth/personal-access-tokens/{id}` - Revoke personal access token (requires authentication)
+
 **Client Management**:
 
 - `GET /oauth/clients` - List clients
@@ -451,6 +457,173 @@ This framework includes a comprehensive OAuth 2.1 authorization server implement
 - Database queries use proper Diesel select patterns for type safety
 - Unused variables have been cleaned up for production builds
 - Full compilation succeeds with only informational warnings
+
+### Laravel Passport Compatibility & Feature Comparison
+
+This framework implements **OAuth 2.1** which is a **more secure and modern** version than Laravel Passport's OAuth 2.0 implementation. Here's how they compare:
+
+**Features Available in Both**:
+
+- ✅ Personal Access Tokens (API tokens for users)
+- ✅ Authorization Code Grant with PKCE
+- ✅ Client Credentials Grant
+- ✅ Token Revocation
+- ✅ Scope-based Authorization
+- ✅ Token Introspection
+- ✅ Client Management CLI
+- ✅ Token Management CLI
+
+**Rustaxum OAuth 2.1 EXCEEDS Laravel Passport**:
+
+- ✅ **Device Authorization Flow (RFC 8628)** - For TVs, IoT devices (Laravel Passport doesn't have this)
+- ✅ **DPoP Token Binding (RFC 9449)** - Prevents token theft (Laravel Passport doesn't have this)
+- ✅ **Mutual TLS (RFC 8705)** - Certificate-based authentication (Laravel Passport doesn't have this)
+- ✅ **Token Exchange (RFC 8693)** - Delegation and impersonation (Laravel Passport doesn't have this)
+- ✅ **Pushed Authorization Requests (RFC 9126)** - Enhanced security (Laravel Passport doesn't have this)
+- ✅ **CIBA (RFC 8955)** - Backchannel authentication (Laravel Passport doesn't have this)
+- ✅ **JWT-based Access Tokens** - RFC 9068 compliant with enhanced claims
+- ✅ **Multi-tenant Organization Support** - Built-in organization scoping
+- ✅ **Mandatory PKCE** - All authorization code flows require PKCE (more secure than Laravel)
+
+**Not Implemented (Laravel Passport has, but insecure - intentionally removed in OAuth 2.1)**:
+
+- ❌ Implicit Grant - **Removed in OAuth 2.1 as insecure**
+- ❌ Password Grant - **Removed in OAuth 2.1 as insecure**
+
+**Migration from Laravel Passport**:
+
+If you're familiar with Laravel Passport, the main concepts are the same:
+
+- Personal Access Tokens work identically
+- Scopes work the same way
+- Client credentials are managed similarly
+- Token endpoints are compatible
+
+The main difference is that Rustaxum OAuth is **more secure by default** and includes **modern OAuth features** that Laravel Passport doesn't support.
+
+### Using Personal Access Tokens (Laravel Passport Compatible)
+
+Personal Access Tokens allow users to generate API tokens for their own use without going through the full OAuth authorization code flow. This is similar to Laravel Passport's personal access tokens.
+
+**Creating Personal Access Tokens**:
+
+**Via API (requires user authentication)**:
+
+```bash
+curl -X POST http://localhost:3000/oauth/personal-access-tokens \
+  -H "Authorization: Bearer YOUR_AUTH_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "My API Token",
+    "scopes": ["read", "write"],
+    "expires_in_seconds": 31536000
+  }'
+```
+
+**Via Artisan CLI (create personal access client first)**:
+
+```bash
+# Create a personal access client (only needed once)
+cargo run --bin artisan -- passport client \
+  --name "Personal Access Client" \
+  --redirect-uris "http://localhost" \
+  --personal
+
+# Then users can create tokens programmatically via the API
+```
+
+**Listing Personal Access Tokens**:
+
+```bash
+curl -X GET "http://localhost:3000/oauth/personal-access-tokens" \
+  -H "Authorization: Bearer YOUR_AUTH_TOKEN"
+```
+
+**Revoking Personal Access Tokens**:
+
+```bash
+curl -X DELETE "http://localhost:3000/oauth/personal-access-tokens/TOKEN_ID" \
+  -H "Authorization: Bearer YOUR_AUTH_TOKEN"
+```
+
+**Using Personal Access Tokens**:
+
+Once you have a personal access token, use it in API requests:
+
+```bash
+curl -X GET "http://localhost:3000/api/user" \
+  -H "Authorization: Bearer YOUR_PERSONAL_ACCESS_TOKEN"
+```
+
+**Token Response Format**:
+
+```json
+{
+  "id": "01HZEXAMPLEULID",
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_at": "2025-10-19T12:00:00Z",
+  "scopes": ["read", "write"],
+  "name": "My API Token"
+}
+```
+
+**Managing Tokens via Artisan CLI**:
+
+```bash
+# List all access tokens for a user
+cargo run --bin artisan -- passport token:list --user-id USER_ID
+
+# Create a personal access token via CLI
+cargo run --bin artisan -- passport token:create \
+  --user-id USER_ID \
+  --name "Development Token" \
+  --scopes "read,write,api:read" \
+  --expires-in 31536000  # Optional: expires in seconds (default: 1 year)
+
+# Inspect token details
+cargo run --bin artisan -- passport token:inspect TOKEN_ID
+
+# Revoke a specific token
+cargo run --bin artisan -- passport token:revoke TOKEN_ID
+
+# Revoke all tokens for a user
+cargo run --bin artisan -- passport token:revoke-all USER_ID
+
+# List refresh tokens
+cargo run --bin artisan -- passport refresh:list --user-id USER_ID
+
+# Revoke a refresh token
+cargo run --bin artisan -- passport refresh:revoke TOKEN_ID
+
+# Revoke all refresh tokens for a user
+cargo run --bin artisan -- passport refresh:revoke-all USER_ID
+
+# Attach scopes to a client
+cargo run --bin artisan -- passport client:attach-scopes CLIENT_ID --scopes "read,write,admin"
+
+# Detach scopes from a client
+cargo run --bin artisan -- passport client:detach-scopes CLIENT_ID --scopes "admin"
+```
+
+**Query Parameters for Listing** (supports advanced filtering):
+
+```bash
+# Paginate results
+GET /oauth/personal-access-tokens?page=2&per_page=20
+
+# Sort by creation date (descending)
+GET /oauth/personal-access-tokens?sort=-created_at
+
+# Filter by name
+GET /oauth/personal-access-tokens?filter[name]=MyToken
+
+# Select specific fields
+GET /oauth/personal-access-tokens?fields=id,name,created_at
+
+# Cursor-based pagination
+GET /oauth/personal-access-tokens?pagination_type=cursor&cursor=CURSOR_VALUE
+```
 
 ### Troubleshooting Common Issues
 
@@ -518,8 +691,11 @@ This framework includes a comprehensive OAuth 2.1 authorization server implement
 3. **Common development commands**:
 
    ```bash
-   # Check OAuth client status
-   cargo run --bin artisan -- db:seed --class OAuthSeeder
+   # Seed OAuth scopes (required first)
+   cargo run --bin artisan -- db:seed --class PassportSeeder
+
+   # Seed OAuth clients for organizations and users
+   cargo run --bin artisan -- db:seed --class OAuthClientSeeder
 
    # Reset OAuth data for testing
    cargo run --bin artisan -- migrate:refresh --seed
@@ -527,6 +703,57 @@ This framework includes a comprehensive OAuth 2.1 authorization server implement
    # View active tokens and codes
    # Use Adminer interface to inspect oauth_* tables
    ```
+
+### OAuth Client Seeder
+
+The [OAuthClientSeeder](src/database/seeders/oauth_client_seeder.rs:1) automatically creates OAuth clients for:
+
+**System-Level Clients** (4 clients):
+
+- System Web Application (multi-callback support)
+- System Mobile App (deep linking)
+- System Backend Service
+- System Admin Dashboard
+
+**User-Specific Clients** (3 clients per user):
+
+- Personal Dashboard
+- Mobile App (user-specific deep link)
+- Development Tools
+
+**Organization-Specific Clients** (5 clients per organization, creates for first 10 organizations):
+
+- Web Portal (organization-branded URLs)
+- Mobile Application (organization-specific deep link)
+- API Integration
+- Third-Party Connector
+- Internal Tools
+
+**Special Purpose Clients** (6 clients):
+
+- React SPA Application
+- Vue.js SPA Application
+- Mobile iOS App
+- Mobile Android App
+- Machine-to-Machine Service
+- Microservice API Gateway
+
+**Seeder Statistics**:
+
+- System clients: 4
+- Personal access clients: 2
+- User-specific clients: 15 (3 per user for first 5 users)
+- Organization clients: 50 (5 per organization for first 10 organizations)
+- Special purpose clients: 6
+- **Total clients created: 77**
+
+All clients support:
+
+- Multiple redirect URIs
+- Automatic duplicate detection
+- Organization and user association
+- OAuth 2.1 compliance with PKCE
+- Idempotent seeding (won't create duplicates on re-run)
 
 ## Important Instruction Reminders
 

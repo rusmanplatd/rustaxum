@@ -5,6 +5,8 @@ use crate::database::seeders::{
     user_seeder::UserSeeder,
     role_permission_seeder::RolePermissionSeeder,
     OAuthScopeSeeder,
+    PassportSeeder,
+    OAuthClientSeeder,
     country_seeder::Countryseeder,
     province_seeder::Provinceseeder,
     city_seeder::Cityseeder,
@@ -39,8 +41,9 @@ impl Seeder for DatabaseSeeder {
         context.call(UserSeeder)?;
         // Authorization systems
         context.call(RolePermissionSeeder)?;
-        // OAuth2 scopes
+        // OAuth2 scopes and clients
         context.call(OAuthScopeSeeder)?;
+        context.call(PassportSeeder)?;
 
         // Geographic data seeders
         context.call(Countryseeder)?;
@@ -57,6 +60,8 @@ impl Seeder for DatabaseSeeder {
         context.call(OrganizationPositionSeeder)?;
         context.call(UserOrganizationSeeder)?;
 
+        // OAuth clients for organizations and users (must run after organizations)
+        context.call(OAuthClientSeeder)?;
 
         println!("───────────────────────────");
         println!("✅ Database seeding completed successfully!");

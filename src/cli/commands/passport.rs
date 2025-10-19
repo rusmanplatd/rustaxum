@@ -1,10 +1,15 @@
 use anyhow::Result;
 use crate::database::DbPool;
 use ulid::Ulid;
+use diesel::prelude::*;
+use chrono::{Utc, Duration};
 
 use crate::cli::PassportCommands;
 use crate::app::services::oauth::{ClientService, ScopeService, TokenService};
-use crate::app::models::oauth::{CreateClient, CreateScope};
+use crate::app::models::oauth::{CreateClient, CreateScope, AccessToken, RefreshToken};
+use crate::app::models::DieselUlid;
+use crate::app::models::user::User;
+use crate::schema::{oauth_access_tokens, oauth_refresh_tokens, sys_users, oauth_clients};
 
 pub async fn handle_passport_command(cmd: PassportCommands) -> Result<()> {
     let config = crate::config::Config::load()?;
@@ -27,6 +32,15 @@ pub async fn handle_passport_command(cmd: PassportCommands) -> Result<()> {
         PassportCommands::ListTokens { user_id } => handle_list_tokens(&pool, user_id).await,
         PassportCommands::RevokeToken { token_id } => handle_revoke_token(&pool, token_id).await,
         PassportCommands::RevokeAllUserTokens { user_id } => handle_revoke_all_user_tokens(&pool, user_id).await,
+        PassportCommands::CreateToken { user_id, name, scopes, expires_in } => {
+            handle_create_token(&pool, user_id, name, scopes, expires_in).await
+        },
+        PassportCommands::InspectToken { token_id } => handle_inspect_token(&pool, token_id).await,
+        PassportCommands::ListRefreshTokens { user_id } => handle_list_refresh_tokens(&pool, user_id).await,
+        PassportCommands::RevokeRefreshToken { token_id } => handle_revoke_refresh_token(&pool, token_id).await,
+        PassportCommands::RevokeAllUserRefreshTokens { user_id } => handle_revoke_all_user_refresh_tokens(&pool, user_id).await,
+        PassportCommands::AttachScopes { client_id, scopes } => handle_attach_scopes(&pool, client_id, scopes).await,
+        PassportCommands::DetachScopes { client_id, scopes } => handle_detach_scopes(&pool, client_id, scopes).await,
     }
 }
 
@@ -353,6 +367,377 @@ async fn handle_revoke_all_user_tokens(pool: &DbPool, user_id: String) -> Result
     TokenService::revoke_all_user_tokens(pool, user_id.clone())?;
 
     println!("✅ All tokens for user {} have been revoked!", user_id);
+
+    Ok(())
+}
+
+async fn handle_create_token(pool: &DbPool, user_id: String, name: String, scopes: String, expires_in: Option<i64>) -> Result<()> {
+    println!("🔑 Creating personal access token...");
+
+    let mut conn = pool.get()?;
+
+    // Find the user
+    let user = sys_users::table
+        .filter(sys_users::id.eq(&user_id))
+        .select(User::as_select())
+        .first(&mut conn)?;
+
+    // Find personal access client
+    let personal_client = ClientService::find_personal_access_client(pool)?
+        .ok_or_else(|| anyhow::anyhow!("No personal access client found. Run 'passport install' first."))?;
+
+    // Parse scopes
+    let scope_list: Vec<String> = scopes
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    // Create the token
+    let expires_at = match expires_in {
+        Some(seconds) => Some(Utc::now() + Duration::seconds(seconds)),
+        None => Some(Utc::now() + Duration::days(365)), // Default to 1 year
+    };
+
+    // Join scopes as comma-separated string
+    let scopes_str = Some(scope_list.join(","));
+
+    let token = AccessToken {
+        id: DieselUlid::new(),
+        client_id: personal_client.id.to_string(),
+        user_id: Some(user.id.to_string()),
+        name: Some(name.clone()),
+        scopes: scopes_str,
+        revoked: false,
+        expires_at,
+        created_at: Utc::now(),
+        updated_at: Utc::now(),
+        jwk_thumbprint: None,
+    };
+
+    diesel::insert_into(oauth_access_tokens::table)
+        .values(&token)
+        .execute(&mut conn)?;
+
+    // Generate JWT
+    let jwt_token = TokenService::generate_jwt_token(pool, &token, &personal_client.id.to_string())?;
+
+    println!("✅ Personal access token created successfully!");
+    println!("   Token ID: {}", token.id.to_string());
+    println!("   User: {} ({})", user.name, user.email);
+    println!("   Name: {}", name);
+    println!("   Scopes: {}", scope_list.join(", "));
+    println!("   Expires: {}", expires_at.map(|e| e.to_rfc3339()).unwrap_or_else(|| "Never".to_string()));
+    println!("\n   JWT Token:");
+    println!("   {}", jwt_token);
+    println!("\n   ⚠️  Store this token securely - it won't be shown again!");
+
+    Ok(())
+}
+
+async fn handle_inspect_token(pool: &DbPool, token_id: String) -> Result<()> {
+    println!("🔍 Inspecting access token...");
+
+    let mut conn = pool.get()?;
+
+    // Parse token ID
+    let ulid = Ulid::from_string(&token_id)?;
+    let diesel_ulid = DieselUlid(ulid);
+
+    // Find token
+    let token: AccessToken = oauth_access_tokens::table
+        .filter(oauth_access_tokens::id.eq(diesel_ulid))
+        .first(&mut conn)?;
+
+    // Find client
+    let client_ulid = Ulid::from_string(&token.client_id)?;
+    let diesel_client_id = DieselUlid(client_ulid);
+    let client = oauth_clients::table
+        .filter(oauth_clients::id.eq(diesel_client_id))
+        .first::<crate::app::models::oauth::Client>(&mut conn)
+        .optional()?;
+
+    // Find user if exists
+    let user: Option<(String, String)> = if let Some(uid) = &token.user_id {
+        let user_ulid = Ulid::from_string(uid)?;
+        let diesel_user_id = DieselUlid(user_ulid);
+        sys_users::table
+            .filter(sys_users::id.eq(diesel_user_id))
+            .select((sys_users::name, sys_users::email))
+            .first(&mut conn)
+            .optional()?
+    } else {
+        None
+    };
+
+    println!("\n{:━<80}", "");
+    println!("Token Details");
+    println!("{:━<80}", "");
+    println!("   Token ID: {}", token.id.to_string());
+    println!("   Client ID: {}", token.client_id);
+
+    if let Some(c) = client {
+        println!("   Client Name: {}", c.name);
+        println!("   Personal Access Client: {}", c.personal_access_client);
+    }
+
+    if let Some((name, email)) = user {
+        println!("   User: {} ({})", name, email);
+    }
+
+    if let Some(n) = &token.name {
+        println!("   Token Name: {}", n);
+    }
+
+    println!("   Scopes: {}", token.scopes.as_deref().unwrap_or("none"));
+    println!("   Revoked: {}", token.revoked);
+    println!("   Expired: {}", token.is_expired());
+    println!("   Valid: {}", token.is_valid());
+    println!("   Created At: {}", token.created_at.to_rfc3339());
+    println!("   Updated At: {}", token.updated_at.to_rfc3339());
+
+    if let Some(exp) = token.expires_at {
+        println!("   Expires At: {}", exp.to_rfc3339());
+        let remaining = exp - Utc::now();
+        if remaining.num_seconds() > 0 {
+            println!("   Time Remaining: {} days, {} hours", remaining.num_days(), remaining.num_hours() % 24);
+        }
+    } else {
+        println!("   Expires At: Never");
+    }
+
+    println!("{:━<80}", "");
+
+    Ok(())
+}
+
+async fn handle_list_refresh_tokens(pool: &DbPool, user_id: Option<String>) -> Result<()> {
+    println!("📋 Listing refresh tokens...");
+
+    let mut conn = pool.get()?;
+
+    let tokens: Vec<RefreshToken> = match user_id {
+        Some(uid) => {
+            // Join with access_tokens to filter by user_id
+            oauth_refresh_tokens::table
+                .inner_join(oauth_access_tokens::table.on(
+                    oauth_refresh_tokens::access_token_id.eq(oauth_access_tokens::id.nullable().assume_not_null())
+                ))
+                .filter(oauth_access_tokens::user_id.eq(uid))
+                .select((
+                    oauth_refresh_tokens::id,
+                    oauth_refresh_tokens::access_token_id,
+                    oauth_refresh_tokens::revoked,
+                    oauth_refresh_tokens::expires_at,
+                    oauth_refresh_tokens::created_at,
+                    oauth_refresh_tokens::updated_at,
+                ))
+                .load(&mut conn)?
+        },
+        None => {
+            oauth_refresh_tokens::table
+                .select((
+                    oauth_refresh_tokens::id,
+                    oauth_refresh_tokens::access_token_id,
+                    oauth_refresh_tokens::revoked,
+                    oauth_refresh_tokens::expires_at,
+                    oauth_refresh_tokens::created_at,
+                    oauth_refresh_tokens::updated_at,
+                ))
+                .load(&mut conn)?
+        }
+    };
+
+    if tokens.is_empty() {
+        println!("No refresh tokens found.");
+        return Ok(());
+    }
+
+    println!("\n{:<26} {:<26} {:<8} {:<8} {:<20}", "Token ID", "Access Token ID", "Revoked", "Expired", "Expires At");
+    println!("{}", "-".repeat(120));
+
+    for token in tokens {
+        let expires_str = token.expires_at
+            .map(|exp| exp.format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_else(|| "Never".to_string());
+
+        println!(
+            "{:<26} {:<26} {:<8} {:<8} {:<20}",
+            token.id.to_string(),
+            token.access_token_id,
+            token.revoked,
+            token.is_expired(),
+            expires_str
+        );
+    }
+
+    Ok(())
+}
+
+async fn handle_revoke_refresh_token(pool: &DbPool, token_id: String) -> Result<()> {
+    println!("🔒 Revoking refresh token...");
+
+    let mut conn = pool.get()?;
+
+    let ulid = Ulid::from_string(&token_id)?;
+    let diesel_ulid = DieselUlid(ulid);
+
+    diesel::update(oauth_refresh_tokens::table)
+        .filter(oauth_refresh_tokens::id.eq(diesel_ulid))
+        .set((
+            oauth_refresh_tokens::revoked.eq(true),
+            oauth_refresh_tokens::updated_at.eq(Utc::now()),
+        ))
+        .execute(&mut conn)?;
+
+    println!("✅ Refresh token {} has been revoked!", token_id);
+
+    Ok(())
+}
+
+async fn handle_revoke_all_user_refresh_tokens(pool: &DbPool, user_id: String) -> Result<()> {
+    println!("🔒 Revoking all refresh tokens for user...");
+
+    let mut conn = pool.get()?;
+
+    // Find all access tokens for the user
+    let access_token_ids: Vec<String> = oauth_access_tokens::table
+        .filter(oauth_access_tokens::user_id.eq(&user_id))
+        .select(oauth_access_tokens::id)
+        .load::<DieselUlid>(&mut conn)?
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect();
+
+    if access_token_ids.is_empty() {
+        println!("No access tokens found for user {}", user_id);
+        return Ok(());
+    }
+
+    // Revoke all refresh tokens associated with those access tokens
+    let count = diesel::update(oauth_refresh_tokens::table)
+        .filter(oauth_refresh_tokens::access_token_id.eq_any(&access_token_ids))
+        .set((
+            oauth_refresh_tokens::revoked.eq(true),
+            oauth_refresh_tokens::updated_at.eq(Utc::now()),
+        ))
+        .execute(&mut conn)?;
+
+    println!("✅ Revoked {} refresh tokens for user {}!", count, user_id);
+
+    Ok(())
+}
+
+async fn handle_attach_scopes(pool: &DbPool, client_id: String, scopes: String) -> Result<()> {
+    println!("🏷️  Attaching scopes to client...");
+
+    let mut conn = pool.get()?;
+
+    // Parse client ID to DieselUlid
+    let ulid = Ulid::from_string(&client_id)?;
+    let diesel_client_id = DieselUlid(ulid);
+
+    // Find client
+    let mut client = oauth_clients::table
+        .filter(oauth_clients::id.eq(diesel_client_id))
+        .select(crate::app::models::oauth::Client::as_select())
+        .first(&mut conn)?;
+
+    // Parse new scopes
+    let new_scopes: Vec<String> = scopes
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    // Validate scopes exist
+    use crate::schema::oauth_scopes;
+    for scope in &new_scopes {
+        let exists = oauth_scopes::table
+            .filter(oauth_scopes::name.eq(scope))
+            .count()
+            .get_result::<i64>(&mut conn)?;
+
+        if exists == 0 {
+            println!("⚠️  Warning: Scope '{}' does not exist in the database", scope);
+        }
+    }
+
+    // Parse existing scopes (space-separated per OAuth 2.1 spec)
+    let mut existing_scopes: Vec<String> = client.scope
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+
+    // Merge with new scopes (avoid duplicates)
+    for scope in new_scopes {
+        if !existing_scopes.contains(&scope) {
+            existing_scopes.push(scope);
+        }
+    }
+
+    // Join back as space-separated string
+    let updated_scope = existing_scopes.join(" ");
+
+    // Update client
+    diesel::update(oauth_clients::table)
+        .filter(oauth_clients::id.eq(diesel_client_id))
+        .set((
+            oauth_clients::scope.eq(&updated_scope),
+            oauth_clients::updated_at.eq(Utc::now()),
+        ))
+        .execute(&mut conn)?;
+
+    println!("✅ Scopes attached successfully!");
+    println!("   Client: {}", client.name);
+    println!("   Current scopes: {}", updated_scope);
+
+    Ok(())
+}
+
+async fn handle_detach_scopes(pool: &DbPool, client_id: String, scopes: String) -> Result<()> {
+    println!("🗑️  Detaching scopes from client...");
+
+    let mut conn = pool.get()?;
+
+    // Parse client ID to DieselUlid
+    let ulid = Ulid::from_string(&client_id)?;
+    let diesel_client_id = DieselUlid(ulid);
+
+    // Find client
+    let client = oauth_clients::table
+        .filter(oauth_clients::id.eq(diesel_client_id))
+        .select(crate::app::models::oauth::Client::as_select())
+        .first(&mut conn)?;
+
+    // Parse scopes to remove
+    let remove_scopes: Vec<String> = scopes
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    // Parse existing scopes (space-separated per OAuth 2.1 spec)
+    let mut existing_scopes: Vec<String> = client.scope
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+
+    // Remove scopes
+    existing_scopes.retain(|s| !remove_scopes.contains(s));
+
+    // Join back as space-separated string
+    let updated_scope = existing_scopes.join(" ");
+
+    // Update client
+    diesel::update(oauth_clients::table)
+        .filter(oauth_clients::id.eq(diesel_client_id))
+        .set((
+            oauth_clients::scope.eq(&updated_scope),
+            oauth_clients::updated_at.eq(Utc::now()),
+        ))
+        .execute(&mut conn)?;
+
+    println!("✅ Scopes detached successfully!");
+    println!("   Client: {}", client.name);
+    println!("   Current scopes: {}", updated_scope);
 
     Ok(())
 }
