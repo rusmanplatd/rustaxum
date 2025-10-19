@@ -4,8 +4,9 @@ use std::fs;
 use std::path::Path;
 use colored::*;
 use regex::Regex;
+use serde::{Serialize, Deserialize};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RouteInfo {
     pub method: String,
     pub uri: String,
@@ -15,7 +16,7 @@ pub struct RouteInfo {
     pub route_type: RouteType,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum RouteType {
     Api,
     Web,
@@ -58,7 +59,7 @@ pub async fn handle_route_list_command_filtered(name_filter: Option<String>, met
     Ok(())
 }
 
-fn discover_routes() -> Result<Vec<RouteInfo>> {
+pub fn discover_routes() -> Result<Vec<RouteInfo>> {
     let mut routes = Vec::new();
 
     // Parse route files dynamically

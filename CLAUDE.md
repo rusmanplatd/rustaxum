@@ -98,6 +98,45 @@ cargo run --bin artisan -- db:seed --class DatabaseSeeder  # Run specific seeder
 cargo run --bin artisan -- db:seed --fresh            # Reset DB and seed
 cargo run --bin artisan -- db:seed:list               # List available seeders
 
+# Cache management commands
+cargo run --bin artisan -- cache clear                # Clear application cache
+cargo run --bin artisan -- cache forget cache_key     # Remove specific cache entry
+
+# Configuration commands
+cargo run --bin artisan -- config cache               # Cache configuration
+cargo run --bin artisan -- config clear               # Clear configuration cache
+cargo run --bin artisan -- config show                # Display current configuration
+
+# Queue management commands (placeholders - not fully implemented)
+cargo run --bin artisan -- queue work                 # Start queue worker
+cargo run --bin artisan -- queue listen               # Listen to queue
+cargo run --bin artisan -- queue failed               # List failed jobs
+cargo run --bin artisan -- queue retry <job_id>       # Retry failed job
+cargo run --bin artisan -- queue flush                # Flush failed jobs
+cargo run --bin artisan -- queue restart              # Restart queue workers
+
+# Storage commands
+cargo run --bin artisan -- storage link               # Create symbolic link to public storage
+cargo run --bin artisan -- storage unlink             # Remove storage symbolic link
+
+# View commands
+cargo run --bin artisan -- view cache                 # Compile all view templates
+cargo run --bin artisan -- view clear                 # Clear compiled views
+cargo run --bin artisan -- view list                  # List all view templates
+
+# Optimization commands
+cargo run --bin artisan -- optimize                   # Cache routes, config, and views
+cargo run --bin artisan -- optimize:clear             # Clear all cached files
+
+# Application key generation
+cargo run --bin artisan -- key:generate               # Generate encryption key
+cargo run --bin artisan -- key:generate --show        # Display the generated key
+
+# Maintenance mode
+cargo run --bin artisan -- down                       # Put app into maintenance mode
+cargo run --bin artisan -- down --message "Custom message" --retry 120
+cargo run --bin artisan -- up                         # Bring app out of maintenance mode
+
 # Start development server
 cargo run --bin artisan -- serve --port 3000
 

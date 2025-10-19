@@ -75,6 +75,44 @@ pub enum Commands {
     /// Broadcasting and WebSocket commands
     #[command(subcommand)]
     Broadcast(BroadcastCommands),
+    /// Cache management commands
+    #[command(subcommand)]
+    Cache(CacheCommands),
+    /// Configuration management commands
+    #[command(subcommand)]
+    Config(ConfigCommands),
+    /// Queue management commands
+    #[command(subcommand)]
+    Queue(QueueCommands),
+    /// Storage management commands
+    #[command(subcommand)]
+    Storage(StorageCommands),
+    /// View management commands
+    #[command(subcommand)]
+    View(ViewCommands),
+    /// Optimize application performance
+    Optimize,
+    /// Clear all cached bootstrap files
+    #[command(name = "optimize:clear")]
+    OptimizeClear,
+    /// Generate application encryption key
+    #[command(name = "key:generate")]
+    KeyGenerate {
+        /// Display the key instead of hiding it
+        #[arg(long)]
+        show: bool,
+    },
+    /// Put application into maintenance mode
+    Down {
+        /// Custom maintenance message
+        #[arg(long)]
+        message: Option<String>,
+        /// Retry-After header value in seconds
+        #[arg(long)]
+        retry: Option<u64>,
+    },
+    /// Bring application out of maintenance mode
+    Up,
 }
 
 #[derive(Subcommand)]
@@ -351,6 +389,78 @@ pub enum BroadcastCommands {
     },
 }
 
+#[derive(Subcommand)]
+pub enum CacheCommands {
+    /// Clear application cache
+    Clear,
+    /// Remove a specific cache entry
+    Forget {
+        /// Cache key to forget
+        key: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ConfigCommands {
+    /// Cache configuration
+    Cache,
+    /// Clear configuration cache
+    Clear,
+    /// Show current configuration
+    Show,
+}
+
+#[derive(Subcommand)]
+pub enum QueueCommands {
+    /// Start processing jobs on the queue
+    Work {
+        /// Queue to work on
+        #[arg(long)]
+        queue: Option<String>,
+        /// Number of times to attempt a job
+        #[arg(long, default_value = "3")]
+        tries: u32,
+        /// Job timeout in seconds
+        #[arg(long, default_value = "60")]
+        timeout: u64,
+    },
+    /// Listen to a queue
+    Listen {
+        /// Queue to listen to
+        #[arg(long)]
+        queue: Option<String>,
+    },
+    /// List all failed queue jobs
+    Failed,
+    /// Retry a failed queue job
+    Retry {
+        /// Job ID to retry
+        job_id: String,
+    },
+    /// Flush all failed queue jobs
+    Flush,
+    /// Restart queue worker daemons
+    Restart,
+}
+
+#[derive(Subcommand)]
+pub enum StorageCommands {
+    /// Create storage symbolic link
+    Link,
+    /// Remove storage symbolic link
+    Unlink,
+}
+
+#[derive(Subcommand)]
+pub enum ViewCommands {
+    /// Compile all view templates
+    Cache,
+    /// Clear compiled view files
+    Clear,
+    /// List all view templates
+    List,
+}
+
 pub async fn run_cli(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Make(make_cmd) => commands::make::handle_make_command(make_cmd).await,
@@ -376,5 +486,36 @@ pub async fn run_cli(cli: Cli) -> Result<()> {
             BroadcastCommands::SystemAlert { level, message, action_required } => commands::broadcast::handle_system_alert_command(level, message, action_required).await,
             BroadcastCommands::Monitor { duration } => commands::broadcast::handle_broadcast_monitor_command(Some(duration)).await,
         },
+        Commands::Cache(cache_cmd) => match cache_cmd {
+            CacheCommands::Clear => commands::cache::handle_cache_clear_command().await,
+            CacheCommands::Forget { key } => commands::cache::handle_cache_forget_command(key).await,
+        },
+        Commands::Config(config_cmd) => match config_cmd {
+            ConfigCommands::Cache => commands::config::handle_config_cache_command().await,
+            ConfigCommands::Clear => commands::config::handle_config_clear_command().await,
+            ConfigCommands::Show => commands::config::handle_config_show_command().await,
+        },
+        Commands::Queue(queue_cmd) => match queue_cmd {
+            QueueCommands::Work { queue, tries, timeout } => commands::queue::handle_queue_work_command(queue, tries, timeout).await,
+            QueueCommands::Listen { queue } => commands::queue::handle_queue_listen_command(queue).await,
+            QueueCommands::Failed => commands::queue::handle_queue_failed_command().await,
+            QueueCommands::Retry { job_id } => commands::queue::handle_queue_retry_command(job_id).await,
+            QueueCommands::Flush => commands::queue::handle_queue_flush_command().await,
+            QueueCommands::Restart => commands::queue::handle_queue_restart_command().await,
+        },
+        Commands::Storage(storage_cmd) => match storage_cmd {
+            StorageCommands::Link => commands::storage::handle_storage_link_command().await,
+            StorageCommands::Unlink => commands::storage::handle_storage_unlink_command().await,
+        },
+        Commands::View(view_cmd) => match view_cmd {
+            ViewCommands::Cache => commands::view::handle_view_cache_command().await,
+            ViewCommands::Clear => commands::view::handle_view_clear_command().await,
+            ViewCommands::List => commands::view::handle_view_list_command().await,
+        },
+        Commands::Optimize => commands::optimize::handle_optimize_command().await,
+        Commands::OptimizeClear => commands::optimize::handle_optimize_clear_command().await,
+        Commands::KeyGenerate { show } => commands::key::handle_key_generate_command(show).await,
+        Commands::Down { message, retry } => commands::maintenance::handle_down_command(message, retry).await,
+        Commands::Up => commands::maintenance::handle_up_command().await,
     }
 }
