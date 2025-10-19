@@ -15,15 +15,16 @@ use crate::app::models::user::User;
 use crate::app::models::HasModelType;
 use crate::app::models::DieselUlid;
 use crate::app::query_builder::{QueryParams, QueryBuilderService};
+use utoipa::ToSchema;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub struct CreatePermissionRequest {
     pub guard_name: Option<String>,
     pub resource: Option<String>,
     pub action: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub struct UpdatePermissionRequest {
     pub guard_name: Option<String>,
     pub resource: Option<String>,

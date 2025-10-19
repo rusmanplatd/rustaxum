@@ -291,13 +291,52 @@ impl crate::app::query_builder::Includable for Province {
                     crate::app::query_builder::RolePermissionLoader::load_scoped_permissions("ref_geo_provinces", ids, _conn)?;
                 },
                 "country" => {
-                    tracing::debug!("Loading country for provinces: {:?}", ids);
+                    use crate::schema::ref_geo_countries;
+                    use crate::app::models::country::Country;
+                    use crate::app::models::StringResult;
+
+                    let province_country_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT country_id as value FROM ref_geo_provinces WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    let country_records: Vec<Country> = ref_geo_countries::table
+                        .filter(ref_geo_countries::id.eq_any(&province_country_ids))
+                        .select(Country::as_select())
+                        .load(_conn)?;
                 },
                 "cities" => {
-                    tracing::debug!("Loading cities for provinces: {:?}", ids);
+                    use crate::schema::ref_geo_cities;
+                    use crate::app::models::city::City;
+
+                    let city_records: Vec<City> = ref_geo_cities::table
+                        .filter(ref_geo_cities::province_id.eq_any(ids))
+                        .select(City::as_select())
+                        .load(_conn)?;
                 },
                 "cities.districts" => {
-                    tracing::debug!("Loading cities.districts for provinces: {:?}", ids);
+                    use crate::schema::ref_geo_cities;
+                    use crate::schema::ref_geo_districts;
+                    use crate::app::models::city::City;
+                    use crate::app::models::district::District;
+
+                    let city_records: Vec<City> = ref_geo_cities::table
+                        .filter(ref_geo_cities::province_id.eq_any(ids))
+                        .select(City::as_select())
+                        .load(_conn)?;
+
+                    let city_ids: Vec<String> = city_records.iter().map(|c| c.id.to_string()).collect();
+
+                    if !city_ids.is_empty() {
+                        let district_records: Vec<District> = ref_geo_districts::table
+                            .filter(ref_geo_districts::city_id.eq_any(&city_ids))
+                            .select(District::as_select())
+                            .load(_conn)?;
+                    }
                 },
                 "createdBy" => {
                     crate::app::query_builder::AuditRelationshipLoader::load_created_by_users("ref_geo_provinces", ids, _conn)?;
@@ -360,6 +399,9 @@ impl crate::app::query_builder::Includable for Province {
             "cities" => {
                 Some(format!("LEFT JOIN ref_geo_cities ON {}.id = ref_geo_cities.province_id", main_table))
             },
+            "cities.districts" => {
+                Some(format!("LEFT JOIN ref_geo_cities ON {}.id = ref_geo_cities.province_id LEFT JOIN ref_geo_districts ON ref_geo_cities.id = ref_geo_districts.city_id", main_table))
+            },
             "createdBy" => {
                 Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id", main_table))
             },
@@ -368,6 +410,33 @@ impl crate::app::query_builder::Includable for Province {
             },
             "deletedBy" => {
                 Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id", main_table))
+            },
+            "createdBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id", main_table))
+            },
+            "updatedBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id", main_table))
+            },
+            "deletedBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id", main_table))
+            },
+            "createdBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id LEFT JOIN organization_positions AS created_by_pos ON created_by_orgs.organization_position_id = created_by_pos.id", main_table))
+            },
+            "updatedBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id LEFT JOIN organization_positions AS updated_by_pos ON updated_by_orgs.organization_position_id = updated_by_pos.id", main_table))
+            },
+            "deletedBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id LEFT JOIN organization_positions AS deleted_by_pos ON deleted_by_orgs.organization_position_id = deleted_by_pos.id", main_table))
+            },
+            "createdBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id LEFT JOIN organization_positions AS created_by_pos ON created_by_orgs.organization_position_id = created_by_pos.id LEFT JOIN organization_position_levels AS created_by_level ON created_by_pos.organization_position_level_id = created_by_level.id", main_table))
+            },
+            "updatedBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id LEFT JOIN organization_positions AS updated_by_pos ON updated_by_orgs.organization_position_id = updated_by_pos.id LEFT JOIN organization_position_levels AS updated_by_level ON updated_by_pos.organization_position_level_id = updated_by_level.id", main_table))
+            },
+            "deletedBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id LEFT JOIN organization_positions AS deleted_by_pos ON deleted_by_orgs.organization_position_id = deleted_by_pos.id LEFT JOIN organization_position_levels AS deleted_by_level ON deleted_by_pos.organization_position_level_id = deleted_by_level.id", main_table))
             },
             _ => None
         }

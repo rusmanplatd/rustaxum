@@ -290,16 +290,109 @@ impl crate::app::query_builder::Includable for District {
                     crate::app::query_builder::RolePermissionLoader::load_scoped_permissions("ref_geo_districts", ids, _conn)?;
                 },
                 "city" => {
-                    tracing::debug!("Loading city for districts: {:?}", ids);
+                    use crate::schema::ref_geo_cities;
+                    use crate::app::models::city::City;
+                    use crate::app::models::StringResult;
+
+                    let district_city_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT city_id as value FROM ref_geo_districts WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    let city_records: Vec<City> = ref_geo_cities::table
+                        .filter(ref_geo_cities::id.eq_any(&district_city_ids))
+                        .select(City::as_select())
+                        .load(_conn)?;
                 },
                 "city.province" => {
-                    tracing::debug!("Loading city.province for districts: {:?}", ids);
+                    use crate::schema::ref_geo_cities;
+                    use crate::schema::ref_geo_provinces;
+                    use crate::app::models::city::City;
+                    use crate::app::models::province::Province;
+                    use crate::app::models::StringResult;
+
+                    let district_city_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT city_id as value FROM ref_geo_districts WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    let city_records: Vec<City> = ref_geo_cities::table
+                        .filter(ref_geo_cities::id.eq_any(&district_city_ids))
+                        .select(City::as_select())
+                        .load(_conn)?;
+
+                    let city_province_ids: Vec<String> = city_records.iter()
+                        .map(|c| c.province_id.clone())
+                        .collect();
+
+                    if !city_province_ids.is_empty() {
+                        let province_records: Vec<Province> = ref_geo_provinces::table
+                            .filter(ref_geo_provinces::id.eq_any(&city_province_ids))
+                            .select(Province::as_select())
+                            .load(_conn)?;
+                    }
                 },
                 "city.province.country" => {
-                    tracing::debug!("Loading city.province.country for districts: {:?}", ids);
+                    use crate::schema::ref_geo_cities;
+                    use crate::schema::ref_geo_provinces;
+                    use crate::schema::ref_geo_countries;
+                    use crate::app::models::city::City;
+                    use crate::app::models::province::Province;
+                    use crate::app::models::country::Country;
+                    use crate::app::models::StringResult;
+
+                    let district_city_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT city_id as value FROM ref_geo_districts WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    let city_records: Vec<City> = ref_geo_cities::table
+                        .filter(ref_geo_cities::id.eq_any(&district_city_ids))
+                        .select(City::as_select())
+                        .load(_conn)?;
+
+                    let city_province_ids: Vec<String> = city_records.iter()
+                        .map(|c| c.province_id.clone())
+                        .collect();
+
+                    if !city_province_ids.is_empty() {
+                        let province_records: Vec<Province> = ref_geo_provinces::table
+                            .filter(ref_geo_provinces::id.eq_any(&city_province_ids))
+                            .select(Province::as_select())
+                            .load(_conn)?;
+
+                        let province_country_ids: Vec<String> = province_records.iter()
+                            .map(|p| p.country_id.clone())
+                            .collect();
+
+                        if !province_country_ids.is_empty() {
+                            let country_records: Vec<Country> = ref_geo_countries::table
+                                .filter(ref_geo_countries::id.eq_any(&province_country_ids))
+                                .select(Country::as_select())
+                                .load(_conn)?;
+                        }
+                    }
                 },
                 "villages" => {
-                    tracing::debug!("Loading villages for districts: {:?}", ids);
+                    use crate::schema::ref_geo_villages;
+                    use crate::app::models::village::Village;
+
+                    let village_records: Vec<Village> = ref_geo_villages::table
+                        .filter(ref_geo_villages::district_id.eq_any(ids))
+                        .select(Village::as_select())
+                        .load(_conn)?;
                 },
                 "createdBy" => {
                     crate::app::query_builder::AuditRelationshipLoader::load_created_by_users("ref_geo_districts", ids, _conn)?;

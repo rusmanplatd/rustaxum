@@ -230,10 +230,6 @@ impl crate::app::query_builder::Sortable for Notification {
 }
 
 impl crate::app::query_builder::Includable for Notification {
-    fn load_relationship(_ids: &[String], _relationship: &str, _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::json!({}))
-    }
-
     fn load_relationships(_ids: &[String], _includes: &[String], _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<()> {
         Ok(())
     }

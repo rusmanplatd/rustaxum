@@ -493,13 +493,117 @@ impl crate::app::query_builder::Includable for User {
                     crate::app::query_builder::RolePermissionLoader::load_scoped_permissions("sys_users", ids, _conn)?;
                 },
                 "organizations" => {
-                    tracing::debug!("Loading organizations for users: {:?}", ids);
+                    use crate::schema::user_organizations;
+                    use crate::schema::organizations;
+                    use crate::app::models::user_organization::UserOrganization;
+                    use crate::app::models::organization::Organization;
+
+                    let user_org_records: Vec<UserOrganization> = user_organizations::table
+                        .filter(user_organizations::user_id.eq_any(ids))
+                        .select(UserOrganization::as_select())
+                        .load(_conn)?;
+
+                    let org_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.organization_id.to_string())
+                        .collect();
+
+                    if !org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+
+                        tracing::debug!("Loaded {} organizations for {} users", org_records.len(), ids.len());
+                    }
                 },
                 "organizations.position" => {
-                    tracing::debug!("Loading organizations.position for users: {:?}", ids);
+                    use crate::schema::user_organizations;
+                    use crate::schema::organizations;
+                    use crate::schema::organization_positions;
+                    use crate::app::models::user_organization::UserOrganization;
+                    use crate::app::models::organization::Organization;
+                    use crate::app::models::organization_position::OrganizationPosition;
+
+                    let user_org_records: Vec<UserOrganization> = user_organizations::table
+                        .filter(user_organizations::user_id.eq_any(ids))
+                        .select(UserOrganization::as_select())
+                        .load(_conn)?;
+
+                    let org_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.organization_id.to_string())
+                        .collect();
+
+                    let position_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.organization_position_id.to_string())
+                        .collect();
+
+                    if !org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+
+                        if !position_ids.is_empty() {
+                            let position_records: Vec<OrganizationPosition> = organization_positions::table
+                                .filter(organization_positions::id.eq_any(&position_ids))
+                                .select(OrganizationPosition::as_select())
+                                .load(_conn)?;
+
+                            tracing::debug!("Loaded {} organizations and {} positions for {} users",
+                                org_records.len(), position_records.len(), ids.len());
+                        }
+                    }
                 },
                 "organizations.position.level" => {
-                    tracing::debug!("Loading organizations.position.level for users: {:?}", ids);
+                    use crate::schema::user_organizations;
+                    use crate::schema::organizations;
+                    use crate::schema::organization_positions;
+                    use crate::schema::organization_position_levels;
+                    use crate::app::models::user_organization::UserOrganization;
+                    use crate::app::models::organization::Organization;
+                    use crate::app::models::organization_position::OrganizationPosition;
+                    use crate::app::models::organization_position_level::OrganizationPositionLevel;
+
+                    let user_org_records: Vec<UserOrganization> = user_organizations::table
+                        .filter(user_organizations::user_id.eq_any(ids))
+                        .select(UserOrganization::as_select())
+                        .load(_conn)?;
+
+                    let org_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.organization_id.to_string())
+                        .collect();
+
+                    let position_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.organization_position_id.to_string())
+                        .collect();
+
+                    if !org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+
+                        if !position_ids.is_empty() {
+                            let position_records: Vec<OrganizationPosition> = organization_positions::table
+                                .filter(organization_positions::id.eq_any(&position_ids))
+                                .select(OrganizationPosition::as_select())
+                                .load(_conn)?;
+
+                            let level_ids: Vec<String> = position_records.iter()
+                                .map(|p| p.organization_position_level_id.to_string())
+                                .collect();
+
+                            if !level_ids.is_empty() {
+                                let level_records: Vec<OrganizationPositionLevel> = organization_position_levels::table
+                                    .filter(organization_position_levels::id.eq_any(&level_ids))
+                                    .select(OrganizationPositionLevel::as_select())
+                                    .load(_conn)?;
+
+                                tracing::debug!("Loaded {} organizations, {} positions, {} levels for {} users",
+                                    org_records.len(), position_records.len(), level_records.len(), ids.len());
+                            }
+                        }
+                    }
                 },
                 _ => {
                     tracing::warn!("Unknown relationship: {}", include);

@@ -104,3 +104,11 @@ pub mod mfa_sms;
 pub mod mfa_push;
 pub mod mfa_backup_email;
 pub mod mfa_trusted_device;
+
+use diesel::prelude::*;
+
+#[derive(QueryableByName)]
+pub struct StringResult {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    pub value: String,
+}

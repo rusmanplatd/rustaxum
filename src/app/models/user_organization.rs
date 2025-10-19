@@ -491,6 +491,161 @@ impl crate::app::query_builder::Queryable for UserOrganization {
     }
 }
 
+impl crate::app::query_builder::Includable for UserOrganization {
+    fn load_relationships(ids: &[String], includes: &[String], _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<()> {
+        use crate::app::query_builder::audit_loader::AuditRelationshipLoader;
+
+        for include in includes {
+            match include.as_str() {
+                "user" => {
+                    use crate::schema::sys_users;
+                    use crate::app::models::user::User;
+                    use crate::app::models::StringResult;
+
+                    let user_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT user_id as value FROM user_organizations WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !user_ids.is_empty() {
+                        let user_records: Vec<User> = sys_users::table
+                            .filter(sys_users::id.eq_any(&user_ids))
+                            .select(User::as_select())
+                            .load(_conn)?;
+
+                        tracing::debug!("Loaded {} users for {} user_organizations", user_records.len(), ids.len());
+                    }
+                },
+                "organization" => {
+                    use crate::schema::organizations;
+                    use crate::app::models::organization::Organization;
+                    use crate::app::models::StringResult;
+
+                    let org_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT organization_id as value FROM user_organizations WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+
+                        tracing::debug!("Loaded {} organizations for {} user_organizations", org_records.len(), ids.len());
+                    }
+                },
+                "position" => {
+                    use crate::schema::organization_positions;
+                    use crate::app::models::organization_position::OrganizationPosition;
+                    use crate::app::models::StringResult;
+
+                    let position_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT organization_position_id as value FROM user_organizations WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !position_ids.is_empty() {
+                        let position_records: Vec<OrganizationPosition> = organization_positions::table
+                            .filter(organization_positions::id.eq_any(&position_ids))
+                            .select(OrganizationPosition::as_select())
+                            .load(_conn)?;
+
+                        tracing::debug!("Loaded {} positions for {} user_organizations", position_records.len(), ids.len());
+                    }
+                },
+                "createdBy" | "updatedBy" | "deletedBy" |
+                "createdBy.organizations" | "updatedBy.organizations" | "deletedBy.organizations" |
+                "createdBy.organizations.position" | "updatedBy.organizations.position" | "deletedBy.organizations.position" |
+                "createdBy.organizations.position.level" | "updatedBy.organizations.position.level" | "deletedBy.organizations.position.level" => {
+                    AuditRelationshipLoader::load_audit_relationships("user_organizations", ids, &[include.to_string()], _conn)?;
+                },
+                _ => {
+                    tracing::warn!("Unknown relationship: {}", include);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn build_join_clause(relationship: &str, main_table: &str) -> Option<String> {
+        match relationship {
+            "user" => {
+                Some(format!("LEFT JOIN sys_users ON {}.user_id = sys_users.id", main_table))
+            },
+            "organization" => {
+                Some(format!("LEFT JOIN organizations ON {}.organization_id = organizations.id", main_table))
+            },
+            "position" => {
+                Some(format!("LEFT JOIN organization_positions ON {}.organization_position_id = organization_positions.id", main_table))
+            },
+            "createdBy" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id", main_table))
+            },
+            "updatedBy" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id", main_table))
+            },
+            "deletedBy" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id", main_table))
+            },
+            "createdBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id", main_table))
+            },
+            "updatedBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id", main_table))
+            },
+            "deletedBy.organizations" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id", main_table))
+            },
+            "createdBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id LEFT JOIN organization_positions AS created_by_pos ON created_by_orgs.organization_position_id = created_by_pos.id", main_table))
+            },
+            "updatedBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id LEFT JOIN organization_positions AS updated_by_pos ON updated_by_orgs.organization_position_id = updated_by_pos.id", main_table))
+            },
+            "deletedBy.organizations.position" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id LEFT JOIN organization_positions AS deleted_by_pos ON deleted_by_orgs.organization_position_id = deleted_by_pos.id", main_table))
+            },
+            "createdBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS created_by ON {}.created_by_id = created_by.id LEFT JOIN user_organizations AS created_by_orgs ON created_by.id = created_by_orgs.user_id LEFT JOIN organizations AS created_by_org ON created_by_orgs.organization_id = created_by_org.id LEFT JOIN organization_positions AS created_by_pos ON created_by_orgs.organization_position_id = created_by_pos.id LEFT JOIN organization_position_levels AS created_by_level ON created_by_pos.organization_position_level_id = created_by_level.id", main_table))
+            },
+            "updatedBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS updated_by ON {}.updated_by_id = updated_by.id LEFT JOIN user_organizations AS updated_by_orgs ON updated_by.id = updated_by_orgs.user_id LEFT JOIN organizations AS updated_by_org ON updated_by_orgs.organization_id = updated_by_org.id LEFT JOIN organization_positions AS updated_by_pos ON updated_by_orgs.organization_position_id = updated_by_pos.id LEFT JOIN organization_position_levels AS updated_by_level ON updated_by_pos.organization_position_level_id = updated_by_level.id", main_table))
+            },
+            "deletedBy.organizations.position.level" => {
+                Some(format!("LEFT JOIN sys_users AS deleted_by ON {}.deleted_by_id = deleted_by.id LEFT JOIN user_organizations AS deleted_by_orgs ON deleted_by.id = deleted_by_orgs.user_id LEFT JOIN organizations AS deleted_by_org ON deleted_by_orgs.organization_id = deleted_by_org.id LEFT JOIN organization_positions AS deleted_by_pos ON deleted_by_orgs.organization_position_id = deleted_by_pos.id LEFT JOIN organization_position_levels AS deleted_by_level ON deleted_by_pos.organization_position_level_id = deleted_by_level.id", main_table))
+            },
+            _ => None
+        }
+    }
+
+    fn get_foreign_key(relationship: &str) -> Option<String> {
+        match relationship {
+            "user" => Some("user_id".to_string()),
+            "organization" => Some("organization_id".to_string()),
+            "position" => Some("organization_position_id".to_string()),
+            "createdBy" | "updatedBy" | "deletedBy" => Some("id".to_string()),
+            _ => None
+        }
+    }
+
+    fn should_eager_load(relationship: &str) -> bool {
+        matches!(relationship, "user" | "organization" | "position")
+    }
+}
+
 // Implement the query builder service for UserOrganization
 crate::impl_query_builder_service!(UserOrganization);
 

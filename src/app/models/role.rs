@@ -257,43 +257,61 @@ impl crate::app::query_builder::Includable for Role {
                     crate::app::query_builder::RolePermissionLoader::load_model_roles("sys_roles", ids, _conn)?;
                 },
                 "organization" => {
-                    tracing::debug!("Loading organization for roles: {:?}", ids);
+                    use crate::schema::organizations;
+                    use crate::app::models::organization::Organization;
+                    use crate::app::models::StringResult;
+
+                    let role_org_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT organization_id as value FROM sys_roles WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !role_org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&role_org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+                    }
                 },
                 "createdBy" => {
-                    tracing::debug!("Loading createdBy user for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_created_by_users("sys_roles", ids, _conn)?;
                 },
                 "updatedBy" => {
-                    tracing::debug!("Loading updatedBy user for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_updated_by_users("sys_roles", ids, _conn)?;
                 },
                 "deletedBy" => {
-                    tracing::debug!("Loading deletedBy user for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_deleted_by_users("sys_roles", ids, _conn)?;
                 },
                 "createdBy.organizations" => {
-                    tracing::debug!("Loading createdBy.organizations for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_created_by_organizations("sys_roles", ids, _conn)?;
                 },
                 "updatedBy.organizations" => {
-                    tracing::debug!("Loading updatedBy.organizations for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_updated_by_organizations("sys_roles", ids, _conn)?;
                 },
                 "deletedBy.organizations" => {
-                    tracing::debug!("Loading deletedBy.organizations for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_deleted_by_organizations("sys_roles", ids, _conn)?;
                 },
                 "createdBy.organizations.position" => {
-                    tracing::debug!("Loading createdBy.organizations.position for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_created_by_positions("sys_roles", ids, _conn)?;
                 },
                 "updatedBy.organizations.position" => {
-                    tracing::debug!("Loading updatedBy.organizations.position for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_updated_by_positions("sys_roles", ids, _conn)?;
                 },
                 "deletedBy.organizations.position" => {
-                    tracing::debug!("Loading deletedBy.organizations.position for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_deleted_by_positions("sys_roles", ids, _conn)?;
                 },
                 "createdBy.organizations.position.level" => {
-                    tracing::debug!("Loading createdBy.organizations.position.level for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_created_by_levels("sys_roles", ids, _conn)?;
                 },
                 "updatedBy.organizations.position.level" => {
-                    tracing::debug!("Loading updatedBy.organizations.position.level for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_updated_by_levels("sys_roles", ids, _conn)?;
                 },
                 "deletedBy.organizations.position.level" => {
-                    tracing::debug!("Loading deletedBy.organizations.position.level for roles: {:?}", ids);
+                    crate::app::query_builder::AuditRelationshipLoader::load_deleted_by_levels("sys_roles", ids, _conn)?;
                 },
                 _ => {
                     tracing::warn!("Unknown relationship: {}", include);

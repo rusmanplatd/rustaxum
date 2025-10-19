@@ -189,10 +189,22 @@ impl crate::app::query_builder::Includable for OrganizationDomain {
         for include in includes {
             match include.as_str() {
                 "types" => {
-                    tracing::debug!("Loading types for organization domains: {:?}", ids);
+                    use crate::schema::organization_types;
+                    use crate::app::models::organization_type::OrganizationType;
+
+                    let type_records: Vec<OrganizationType> = organization_types::table
+                        .filter(organization_types::domain_id.eq_any(ids))
+                        .select(OrganizationType::as_select())
+                        .load(_conn)?;
                 },
                 "organizations" => {
-                    tracing::debug!("Loading organizations for organization domains: {:?}", ids);
+                    use crate::schema::organizations;
+                    use crate::app::models::organization::Organization;
+
+                    let org_records: Vec<Organization> = organizations::table
+                        .filter(organizations::domain_id.eq_any(ids))
+                        .select(Organization::as_select())
+                        .load(_conn)?;
                 },
                 "createdBy" | "updatedBy" | "deletedBy" |
                 "createdBy.organizations" | "updatedBy.organizations" | "deletedBy.organizations" |

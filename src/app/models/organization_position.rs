@@ -305,17 +305,87 @@ impl crate::app::query_builder::Sortable for OrganizationPosition {
 }
 
 impl crate::app::query_builder::Includable for OrganizationPosition {
-    fn load_relationships(_ids: &[String], _includes: &[String], _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<()> {
-        Ok(())
-    }
+    fn load_relationships(ids: &[String], includes: &[String], _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<()> {
+        use crate::app::query_builder::audit_loader::AuditRelationshipLoader;
 
-    fn load_relationship(_ids: &[String], relationship: &str, _conn: &mut diesel::pg::PgConnection) -> anyhow::Result<serde_json::Value> {
-        match relationship {
-            "organization" => Ok(serde_json::json!({})),
-            "level" => Ok(serde_json::json!({})),
-            "users" => Ok(serde_json::json!([])),
-            _ => Ok(serde_json::json!({}))
+        for include in includes {
+            match include.as_str() {
+                "organization" => {
+                    use crate::schema::organizations;
+                    use crate::app::models::organization::Organization;
+                    use crate::app::models::StringResult;
+
+                    let position_org_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT organization_id as value FROM organization_positions WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !position_org_ids.is_empty() {
+                        let org_records: Vec<Organization> = organizations::table
+                            .filter(organizations::id.eq_any(&position_org_ids))
+                            .select(Organization::as_select())
+                            .load(_conn)?;
+                    }
+                },
+                "level" => {
+                    use crate::schema::organization_position_levels;
+                    use crate::app::models::organization_position_level::OrganizationPositionLevel;
+                    use crate::app::models::StringResult;
+
+                    let position_level_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT organization_position_level_id as value FROM organization_positions WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !position_level_ids.is_empty() {
+                        let level_records: Vec<OrganizationPositionLevel> = organization_position_levels::table
+                            .filter(organization_position_levels::id.eq_any(&position_level_ids))
+                            .select(OrganizationPositionLevel::as_select())
+                            .load(_conn)?;
+                    }
+                },
+                "users" => {
+                    use crate::schema::user_organizations;
+                    use crate::schema::sys_users;
+                    use crate::app::models::user_organization::UserOrganization;
+                    use crate::app::models::user::User;
+
+                    let user_org_records: Vec<UserOrganization> = user_organizations::table
+                        .filter(user_organizations::organization_position_id.eq_any(ids))
+                        .select(UserOrganization::as_select())
+                        .load(_conn)?;
+
+                    let user_ids: Vec<String> = user_org_records.iter()
+                        .map(|uo| uo.user_id.to_string())
+                        .collect();
+
+                    if !user_ids.is_empty() {
+                        let user_records: Vec<User> = sys_users::table
+                            .filter(sys_users::id.eq_any(&user_ids))
+                            .select(User::as_select())
+                            .load(_conn)?;
+                    }
+                },
+                "createdBy" | "updatedBy" | "deletedBy" |
+                "createdBy.organizations" | "updatedBy.organizations" | "deletedBy.organizations" |
+                "createdBy.organizations.position" | "updatedBy.organizations.position" | "deletedBy.organizations.position" |
+                "createdBy.organizations.position.level" | "updatedBy.organizations.position.level" | "deletedBy.organizations.position.level" => {
+                    AuditRelationshipLoader::load_audit_relationships("organization_positions", ids, &[include.to_string()], _conn)?;
+                },
+                _ => {
+                    tracing::warn!("Unknown relationship: {}", include);
+                }
+            }
         }
+        Ok(())
     }
 
     fn build_join_clause(relationship: &str, main_table: &str) -> Option<String> {

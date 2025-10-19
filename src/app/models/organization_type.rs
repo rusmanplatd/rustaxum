@@ -211,10 +211,34 @@ impl crate::app::query_builder::Includable for OrganizationType {
         for include in includes {
             match include.as_str() {
                 "domain" => {
-                    tracing::debug!("Loading domain for organization types: {:?}", ids);
+                    use crate::schema::organization_domains;
+                    use crate::app::models::organization_domain::OrganizationDomain;
+                    use crate::app::models::StringResult;
+
+                    let type_domain_ids: Vec<String> = diesel::sql_query(
+                        "SELECT DISTINCT domain_id as value FROM organization_types WHERE id = ANY($1)"
+                    )
+                    .bind::<diesel::sql_types::Array<diesel::sql_types::Text>, _>(ids)
+                    .load::<StringResult>(_conn)?
+                    .into_iter()
+                    .map(|r| r.value)
+                    .collect();
+
+                    if !type_domain_ids.is_empty() {
+                        let domain_records: Vec<OrganizationDomain> = organization_domains::table
+                            .filter(organization_domains::id.eq_any(&type_domain_ids))
+                            .select(OrganizationDomain::as_select())
+                            .load(_conn)?;
+                    }
                 },
                 "organizations" => {
-                    tracing::debug!("Loading organizations for organization types: {:?}", ids);
+                    use crate::schema::organizations;
+                    use crate::app::models::organization::Organization;
+
+                    let org_records: Vec<Organization> = organizations::table
+                        .filter(organizations::type_id.eq_any(ids))
+                        .select(Organization::as_select())
+                        .load(_conn)?;
                 },
                 "createdBy" | "updatedBy" | "deletedBy" |
                 "createdBy.organizations" | "updatedBy.organizations" | "deletedBy.organizations" |
